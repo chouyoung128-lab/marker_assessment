@@ -1,19 +1,34 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { PRIORITY_NAMES, type PriorityName } from "@/lib/priority";
 
 type Job = {
   id: string;
   title: string;
   description: string | null;
   status: string;
+  priority: PriorityName;
   documentUrl: string | null;
   createdAt: string;
   claimedBy: string | null;
   claimedAt: string | null;
   completedAt: string | null;
   errorMessage: string | null;
+  maxAttempts: number;
+  attemptCount: number;
+  nextRetryAt: string | null;
 };
+
+function formatRetryIn(nextRetryAt: string): string {
+  const ms = new Date(nextRetryAt).getTime() - Date.now();
+  if (ms <= 0) return "due now";
+  const totalSec = Math.floor(ms / 1000);
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  if (min === 0) return `${sec}s`;
+  return `${min}m ${sec.toString().padStart(2, "0")}s`;
+}
 
 type Pagination = {
   page: number;
@@ -29,19 +44,28 @@ const STATUS_COLORS: Record<string, string> = {
   failed: "bg-red-100 text-red-800",
 };
 
-export function JobTable() {
+const PRIORITY_COLORS: Record<PriorityName, string> = {
+  critical: "bg-red-100 text-red-800",
+  high: "bg-orange-100 text-orange-800",
+  normal: "bg-gray-100 text-gray-700",
+  low: "bg-blue-50 text-blue-700",
+};
+
+export function JobTable({ refreshKey = 0 }: { refreshKey?: number }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [pagination, setPagination] = useState<Pagination | null>(null);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [priorityFilter, setPriorityFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
-  const fetchJobs = async (pageNum: number, status: string) => {
+  const fetchJobs = async (pageNum: number, status: string, priority: string) => {
     const params = new URLSearchParams({
       page: pageNum.toString(),
       pageSize: "10",
     });
     if (status) params.set("status", status);
+    if (priority) params.set("priority", priority);
 
     const res = await fetch(`/api/jobs?${params}`);
     const data = await res.json();
@@ -51,8 +75,8 @@ export function JobTable() {
   };
 
   useEffect(() => {
-    fetchJobs(page, statusFilter);
-  }, [page, statusFilter]);
+    fetchJobs(page, statusFilter, priorityFilter);
+  }, [page, statusFilter, priorityFilter, refreshKey]);
 
   // Bug fix: previously this effect had no cleanup (intervals leaked on every
   // remount) and an empty deps array (the closure captured the initial page /
@@ -61,10 +85,10 @@ export function JobTable() {
   // current page/filter fixes both.
   useEffect(() => {
     const id = setInterval(() => {
-      fetchJobs(page, statusFilter);
+      fetchJobs(page, statusFilter, priorityFilter);
     }, 5000);
     return () => clearInterval(id);
-  }, [page, statusFilter]);
+  }, [page, statusFilter, priorityFilter]);
 
   if (loading) {
     return <div className="text-center py-8 text-gray-500">Loading jobs...</div>;
@@ -72,7 +96,7 @@ export function JobTable() {
 
   return (
     <div>
-      {/* Filter */}
+      {/* Filters */}
       <div className="mb-4 flex gap-2">
         <select
           value={statusFilter}
@@ -88,6 +112,21 @@ export function JobTable() {
           <option value="completed">Completed</option>
           <option value="failed">Failed</option>
         </select>
+        <select
+          value={priorityFilter}
+          onChange={(e) => {
+            setPriorityFilter(e.target.value);
+            setPage(1);
+          }}
+          className="border rounded px-3 py-1.5 text-sm"
+        >
+          <option value="">All Priorities</option>
+          {PRIORITY_NAMES.map((p) => (
+            <option key={p} value={p}>
+              {p[0].toUpperCase() + p.slice(1)}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Table */}
@@ -97,6 +136,8 @@ export function JobTable() {
             <tr>
               <th className="text-left px-4 py-3 font-medium text-gray-600">Title</th>
               <th className="text-left px-4 py-3 font-medium text-gray-600">Status</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-600">Priority</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-600">Attempts</th>
               <th className="text-left px-4 py-3 font-medium text-gray-600">Claimed By</th>
               <th className="text-left px-4 py-3 font-medium text-gray-600">Created</th>
               <th className="text-left px-4 py-3 font-medium text-gray-600">Error</th>
@@ -122,6 +163,33 @@ export function JobTable() {
                     {job.status}
                   </span>
                 </td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-medium ${
+                      PRIORITY_COLORS[job.priority] || "bg-gray-100"
+                    }`}
+                  >
+                    {job.priority}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-gray-600">
+                  <span
+                    className={
+                      job.status === "failed" && job.attemptCount >= job.maxAttempts
+                        ? "text-red-600 font-medium"
+                        : ""
+                    }
+                  >
+                    {job.attemptCount}/{job.maxAttempts}
+                  </span>
+                  {job.status === "pending" &&
+                    job.nextRetryAt &&
+                    new Date(job.nextRetryAt).getTime() > Date.now() && (
+                      <div className="text-xs text-gray-500 mt-0.5">
+                        Retry in {formatRetryIn(job.nextRetryAt)}
+                      </div>
+                    )}
+                </td>
                 <td className="px-4 py-3 text-gray-600">
                   {job.claimedBy || "—"}
                 </td>
@@ -139,7 +207,7 @@ export function JobTable() {
             ))}
             {jobs.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-gray-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-gray-400">
                   No jobs found
                 </td>
               </tr>

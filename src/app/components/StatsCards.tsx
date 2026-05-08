@@ -9,6 +9,7 @@ type Stats = {
     completed: number;
     failed: number;
     total: number;
+    scheduledRetry: number;
   };
   recentFailures: Array<{
     id: string;
@@ -18,25 +19,33 @@ type Stats = {
   }>;
 };
 
-export function StatsCards() {
+export function StatsCards({ refreshKey = 0 }: { refreshKey?: number }) {
   const [stats, setStats] = useState<Stats | null>(null);
 
   useEffect(() => {
     fetch("/api/stats")
       .then((res) => res.json())
       .then(setStats);
-  }, []);
+  }, [refreshKey]);
 
   if (!stats) {
     return <div className="text-gray-400 text-sm">Loading stats...</div>;
   }
 
   const cards = [
-    { label: "Total", value: stats.counts.total, color: "text-gray-900" },
-    { label: "Pending", value: stats.counts.pending, color: "text-yellow-600" },
-    { label: "Running", value: stats.counts.running, color: "text-blue-600" },
-    { label: "Completed", value: stats.counts.completed, color: "text-green-600" },
-    { label: "Failed", value: stats.counts.failed, color: "text-red-600" },
+    { label: "Total", value: stats.counts.total, color: "text-gray-900", sub: null },
+    { label: "Pending", value: stats.counts.pending, color: "text-yellow-600", sub: null },
+    { label: "Running", value: stats.counts.running, color: "text-blue-600", sub: null },
+    { label: "Completed", value: stats.counts.completed, color: "text-green-600", sub: null },
+    {
+      label: "Failed",
+      value: stats.counts.failed,
+      color: "text-red-600",
+      sub:
+        stats.counts.scheduledRetry > 0
+          ? `${stats.counts.scheduledRetry} scheduled for retry`
+          : null,
+    },
   ];
 
   return (
@@ -48,6 +57,9 @@ export function StatsCards() {
             <div className={`text-2xl font-bold mt-1 ${card.color}`}>
               {card.value}
             </div>
+            {card.sub && (
+              <div className="text-xs text-gray-500 mt-1">{card.sub}</div>
+            )}
           </div>
         ))}
       </div>

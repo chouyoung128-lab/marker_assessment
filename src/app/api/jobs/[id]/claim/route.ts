@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { serializeJob } from "@/lib/types";
 
-// POST /api/jobs/:id/claim — a worker claims a job for processing
+// POST /api/jobs/:id/claim — a worker claims a specific job for processing
 export async function POST(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -42,5 +43,5 @@ export async function POST(
   }
 
   const updatedJob = await prisma.job.findUnique({ where: { id: params.id } });
-  return NextResponse.json(updatedJob);
+  return NextResponse.json(updatedJob ? serializeJob(updatedJob) : null);
 }

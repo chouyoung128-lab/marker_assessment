@@ -8,18 +8,47 @@ datasource db {
 }
 
 model Job {
-  id          String   @id @default(cuid())
-  title       String
-  description String?
-  status      String   @default("pending") // pending | running | completed | failed
-  documentUrl String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  claimedBy   String?
-  claimedAt   DateTime?
-  completedAt DateTime?
+  id           String    @id @default(cuid())
+  title        String
+  description  String?
+  status       String    @default("pending") // pending | running | completed | failed
+  // Stored as int rank (3=critical, 2=high, 1=normal, 0=low) so ORDER BY priority DESC is index-friendly.
+  // The API translates to/from the named levels in src/lib/priority.ts.
+  priority     Int       @default(1)
+  documentUrl  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  claimedBy    String?
+  claimedAt    DateTime?
+  completedAt  DateTime?
   errorMessage String?
+
+  // Retry/backoff fields (Feature B). A job is awaiting a scheduled retry when
+  // status='pending' AND nextRetryAt > now(). Terminal failure: status='failed'
+  // AND attemptCount >= maxAttempts.
+  maxAttempts  Int       @default(3)
+  attemptCount Int       @default(0)
+  nextRetryAt  DateTime?
+
+  attempts     JobAttempt[]
 
   @@index([status])
   @@index([createdAt])
+  // Composite index serves the priority + retry-aware claim query:
+  // WHERE status='pending' AND (nextRetryAt IS NULL OR nextRetryAt <= now)
+  // ORDER BY priority DESC, createdAt ASC
+  @@index([status, priority, nextRetryAt, createdAt])
+}
+
+model JobAttempt {
+  id            String   @id @default(cuid())
+  jobId         String
+  job           Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  attemptNumber Int
+  startedAt     DateTime
+  endedAt       DateTime
+  outcome       String   // "succeeded" | "failed"
+  errorMessage  String?
+
+  @@index([jobId])
 }

@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { PRIORITY_NAMES, type PriorityName } from "@/lib/priority";
 
 export function CreateJobForm({ onCreated }: { onCreated?: () => void }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [documentUrl, setDocumentUrl] = useState("");
+  const [priority, setPriority] = useState<PriorityName>("normal");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,6 +28,7 @@ export function CreateJobForm({ onCreated }: { onCreated?: () => void }) {
           title: title.trim(),
           description: description.trim() || null,
           documentUrl: documentUrl.trim() || null,
+          priority,
         }),
       });
 
@@ -36,6 +39,7 @@ export function CreateJobForm({ onCreated }: { onCreated?: () => void }) {
       setTitle("");
       setDescription("");
       setDocumentUrl("");
+      setPriority("normal");
       onCreated?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -77,6 +81,20 @@ export function CreateJobForm({ onCreated }: { onCreated?: () => void }) {
             placeholder="https://..."
             className="w-full border rounded px-3 py-1.5 text-sm"
           />
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 mb-1">Priority</label>
+          <select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as PriorityName)}
+            className="border rounded px-3 py-1.5 text-sm"
+          >
+            {PRIORITY_NAMES.map((p) => (
+              <option key={p} value={p}>
+                {p[0].toUpperCase() + p.slice(1)}
+              </option>
+            ))}
+          </select>
         </div>
         <button
           onClick={handleSubmit}
