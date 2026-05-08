@@ -54,12 +54,17 @@ export function JobTable() {
     fetchJobs(page, statusFilter);
   }, [page, statusFilter]);
 
-  // is returned, so intervals stack up on each re-render and are never
+  // Bug fix: previously this effect had no cleanup (intervals leaked on every
+  // remount) and an empty deps array (the closure captured the initial page /
+  // statusFilter, so polling always fetched page 1 with no filter regardless
+  // of what the user selected). Returning clearInterval and depending on the
+  // current page/filter fixes both.
   useEffect(() => {
-    setInterval(() => {
+    const id = setInterval(() => {
       fetchJobs(page, statusFilter);
     }, 5000);
-  }, []);
+    return () => clearInterval(id);
+  }, [page, statusFilter]);
 
   if (loading) {
     return <div className="text-center py-8 text-gray-500">Loading jobs...</div>;
